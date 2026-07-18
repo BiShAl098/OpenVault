@@ -13,6 +13,7 @@ jobs:
 
       - name: Install Foundry
         run: curl -L https://foundry.paradigm.xyz | bash
+
       - name: Update PATH
         run: echo "$HOME/.foundry/bin" >> $GITHUB_PATH
 

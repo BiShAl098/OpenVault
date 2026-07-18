@@ -1,14 +1,27 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { ethers } from "ethers";
 import axios from "axios";
 import OpenVaultABI from "./OpenVaultABI.json";
 import "./App.css";
 
 const CONTRACT_ADDRESS = "0x39Dd11C243Ac4Ac259080FA3AEa0167f3C59f37";
+const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || "http://localhost:5000";
 
 function truncateAddress(address) {
   if (!address || address.length < 10) return address;
   return `${address.slice(0, 6)}…${address.slice(-4)}`;
+}
+
+// Pull the most useful message out of an ethers/MetaMask error
+function extractError(err) {
+  return (
+    err?.reason ||
+    err?.shortMessage ||
+    err?.data?.message ||
+    err?.info?.error?.message ||
+    err?.message ||
+    "Unknown error"
+  );
 }
 
 function App() {
@@ -17,132 +30,327 @@ function App() {
   const [friend, setFriend] = useState("");
   const [accessList, setAccessList] = useState([]);
   const [account, setAccount] = useState(null);
+  const [network, setNetwork] = useState(null);
+  const [status, setStatus] = useState({ text: "", tone: "idle" });
+  const [busy, setBusy] = useState(null); // name of the in-flight action, or null
+
+  function setMsg(text, tone = "idle") {
+    setStatus({ text, tone });
+  }
+
+  // ---------- wallet ----------
 
   async function connectWallet() {
-    if (!window.ethereum) return alert("Install MetaMask!");
-    const provider = new ethers.BrowserProvider(window.ethereum);
-    const accounts = await provider.send("eth_requestAccounts", []);
-    setAccount(accounts[0]);
-    alert(`Connected: ${accounts[0]}`);
+    if (!window.ethereum) {
+      setMsg("MetaMask isn't installed. Install it to use OpenVault.", "error");
+      return;
+    }
+    try {
+      const provider = new ethers.BrowserProvider(window.ethereum, "any");
+      const accounts = await provider.send("eth_requestAccounts", []);
+      setAccount(accounts[0]);
+      const net = await provider.getNetwork();
+      setNetwork(net);
+      setMsg("Wallet connected.", "success");
+    } catch (err) {
+      console.error("Wallet connect error:", err);
+      setMsg(`Connect failed — ${extractError(err)}`, "error");
+    }
   }
 
-  // Returns both the contract (connected to the signer) and the signer
-  // itself, since ethers v6 Contract instances don't expose `.signer`.
-  async function getContractAndSigner() {
-    const provider = new ethers.BrowserProvider(window.ethereum);
-    const signer = await provider.getSigner();
-    const contract = new ethers.Contract(CONTRACT_ADDRESS, OpenVaultABI, signer);
-    return { contract, signer };
+  // Force MetaMask's account picker so the user can switch accounts.
+  // MetaMask has no direct "switch active account" call — re-requesting
+  // permissions is the standard way to reopen the picker.
+  async function switchAccount() {
+    if (!window.ethereum) return;
+    try {
+      await window.ethereum.request({
+        method: "wallet_requestPermissions",
+        params: [{ eth_accounts: {} }],
+      });
+      const provider = new ethers.BrowserProvider(window.ethereum, "any");
+      const accounts = await provider.send("eth_requestAccounts", []);
+      setAccount(accounts[0]);
+      setMsg(`Switched to ${truncateAddress(accounts[0])}.`, "success");
+    } catch (err) {
+      console.error("Switch account error:", err);
+      setMsg(`Couldn't switch account — ${extractError(err)}`, "error");
+    }
   }
+
+  function disconnectWallet() {
+    setAccount(null);
+    setFiles([]);
+    setAccessList([]);
+    setMsg("Wallet disconnected.", "idle");
+  }
+
+  async function getContractAndSigner() {
+    if (!window.ethereum) throw new Error("MetaMask isn't installed.");
+    const provider = new ethers.BrowserProvider(window.ethereum, "any");
+    const signer = await provider.getSigner();
+    const contract = new ethers.Contract(CONTRACT_ADDRESS, OpenVaultABI.abi, signer);
+    return { contract, signer, provider };
+  }
+
+  // ---------- files ----------
 
   async function uploadAndStore() {
-    if (!selectedFile) return alert("No file selected!");
+    if (!account) return setMsg("Connect your wallet first.", "error");
+    if (!selectedFile) return setMsg("Choose a file first.", "error");
 
-    // send file to backend
-    const data = new FormData();
-    data.append("file", selectedFile);
+    try {
+      setBusy("upload");
+      setMsg("Uploading to Pinata...", "pending");
 
-    const res = await axios.post("http://localhost:5000/upload", data);
-    const ipfsHash = res.data.ipfsHash;
-    const url = `https://gateway.pinata.cloud/ipfs/${ipfsHash}`;
+      const data = new FormData();
+      data.append("file", selectedFile);
 
-    // store in contract
-    const { contract, signer } = await getContractAndSigner();
-    const ownerAddress = await signer.getAddress();
-    const tx = await contract.storeFile(ownerAddress, url);
-    await tx.wait();
-    alert("File uploaded & stored!");
+      const res = await axios.post(`${BACKEND_URL}/upload`, data);
+      const ipfsHash = res.data?.ipfsHash;
+      if (!ipfsHash) {
+        setMsg("Upload failed — no hash returned from server.", "error");
+        return;
+      }
+
+      const url = `https://gateway.pinata.cloud/ipfs/${ipfsHash}`;
+
+      setMsg("Confirm the transaction in MetaMask...", "pending");
+      const { contract, signer } = await getContractAndSigner();
+      const ownerAddress = await signer.getAddress();
+      const tx = await contract.storeFile(ownerAddress, url);
+      setMsg("Storing on-chain — waiting for confirmation...", "pending");
+      await tx.wait();
+
+      setMsg(`Uploaded successfully. IPFS: ${ipfsHash}`, "success");
+      setSelectedFile(null);
+      await getFilesFor(ownerAddress);
+    } catch (err) {
+      console.error("Upload error:", err);
+      if (err.response) {
+        setMsg(`Upload failed — ${err.response.data?.error || "server error"}.`, "error");
+      } else {
+        setMsg(`Upload failed — ${extractError(err)}`, "error");
+      }
+    } finally {
+      setBusy(null);
+    }
   }
 
-  async function getFiles() {
-    const { contract, signer } = await getContractAndSigner();
-    const ownerAddress = await signer.getAddress();
-    const result = await contract.getFiles(ownerAddress);
-    setFiles(result);
-  }
+  const getFilesFor = useCallback(async (address) => {
+    if (!address || !ethers.isAddress(address)) {
+      setMsg("Enter a valid wallet address.", "error");
+      return;
+    }
+    try {
+      setBusy("files");
+      const { contract } = await getContractAndSigner();
+      const result = await contract.getFiles(address);
+      setFiles(result);
+      if (result.length === 0) {
+        setMsg("No files found for that address (or you don't have access).", "idle");
+      } else {
+        setMsg(`Loaded ${result.length} file(s).`, "success");
+      }
+    } catch (err) {
+      console.error("GetFilesFor error:", err);
+      setMsg(`Couldn't load files — ${extractError(err)}`, "error");
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  // ---------- access control ----------
 
   async function grantAccess() {
-    const { contract } = await getContractAndSigner();
-    const tx = await contract.grantAccess(friend);
-    await tx.wait();
-    alert("Access granted!");
+    if (!ethers.isAddress(friend)) return setMsg("Enter a valid friend address.", "error");
+    try {
+      setBusy("grant");
+      setMsg("Confirm the transaction in MetaMask...", "pending");
+      const { contract } = await getContractAndSigner();
+      const tx = await contract.grantAccess(ethers.getAddress(friend));
+      setMsg("Granting access — waiting for confirmation...", "pending");
+      await tx.wait();
+      setMsg(`Access granted to ${truncateAddress(friend)}.`, "success");
+      await listAccess();
+    } catch (err) {
+      console.error("GrantAccess error:", err);
+      setMsg(`Grant failed — ${extractError(err)}`, "error");
+    } finally {
+      setBusy(null);
+    }
   }
 
   async function revokeAccess() {
-    const { contract } = await getContractAndSigner();
-    const tx = await contract.revokeAccess(friend);
-    await tx.wait();
-    alert("Access revoked!");
+    if (!ethers.isAddress(friend)) return setMsg("Enter a valid friend address.", "error");
+    try {
+      setBusy("revoke");
+      setMsg("Confirm the transaction in MetaMask...", "pending");
+      const { contract } = await getContractAndSigner();
+      const tx = await contract.revokeAccess(ethers.getAddress(friend));
+      setMsg("Revoking access — waiting for confirmation...", "pending");
+      await tx.wait();
+      setMsg(`Access revoked for ${truncateAddress(friend)}.`, "success");
+      await listAccess();
+    } catch (err) {
+      console.error("RevokeAccess error:", err);
+      setMsg(`Revoke failed — ${extractError(err)}`, "error");
+    } finally {
+      setBusy(null);
+    }
   }
 
-  async function listAccess() {
-    const { contract } = await getContractAndSigner();
-    const result = await contract.listAccess();
-    setAccessList(result);
-  }
+  const listAccess = useCallback(async () => {
+    try {
+      setBusy("list");
+      const { contract } = await getContractAndSigner();
+      const result = await contract.listAccess();
+      setAccessList(result);
+    } catch (err) {
+      console.error("ListAccess error:", err);
+      setMsg(`Couldn't load access list — ${extractError(err)}`, "error");
+    } finally {
+      setBusy(null);
+    }
+  }, []);
 
+  // ---------- lifecycle ----------
+
+  // Reconnect silently on load if the site already has permission, and react
+  // to the user switching or locking accounts from inside MetaMask itself.
   useEffect(() => {
+    if (!window.ethereum) return;
+
+    async function checkExistingConnection() {
+      try {
+        const provider = new ethers.BrowserProvider(window.ethereum, "any");
+        const accounts = await provider.send("eth_accounts", []);
+        if (accounts.length > 0) {
+          setAccount(accounts[0]);
+          setNetwork(await provider.getNetwork());
+        }
+      } catch (err) {
+        console.error("Auto-connect check failed:", err);
+      }
+    }
+    checkExistingConnection();
+
+    function handleAccountsChanged(accounts) {
+      if (accounts.length === 0) {
+        disconnectWallet();
+      } else {
+        setAccount(accounts[0]);
+        setMsg(`Active account changed to ${truncateAddress(accounts[0])}.`, "idle");
+      }
+    }
+    function handleChainChanged() {
+      // Safest option: contract state assumptions can change across chains.
+      window.location.reload();
+    }
+
+    window.ethereum.on("accountsChanged", handleAccountsChanged);
+    window.ethereum.on("chainChanged", handleChainChanged);
+    return () => {
+      window.ethereum.removeListener("accountsChanged", handleAccountsChanged);
+      window.ethereum.removeListener("chainChanged", handleChainChanged);
+    };
+  }, []);
+
+  // Listen for on-chain events emitted by the contract itself.
+  useEffect(() => {
+    if (!window.ethereum || !account) return;
     let contractRef;
 
     async function setupListeners() {
-      if (!window.ethereum) return;
       const { contract } = await getContractAndSigner();
       contractRef = contract;
 
-      contract.on("FileStored", (owner, url) => {
-        console.log("FileStored:", owner, url);
-        getFiles();
+      contract.on("FileStored", (owner) => {
+        if (owner.toLowerCase() === account.toLowerCase()) getFilesFor(owner);
       });
-
-      contract.on("AccessChanged", (owner, user, granted) => {
-        console.log("AccessChanged:", owner, user, granted);
-        listAccess();
+      contract.on("AccessChanged", (owner) => {
+        if (owner.toLowerCase() === account.toLowerCase()) listAccess();
       });
     }
     setupListeners();
 
-    // Clean up listeners on unmount (important under React StrictMode,
-    // which mounts/unmounts effects twice in development).
     return () => {
-      if (contractRef) {
-        contractRef.removeAllListeners("FileStored");
-        contractRef.removeAllListeners("AccessChanged");
-      }
+      if (contractRef) contractRef.removeAllListeners();
     };
-  }, []);
+  }, [account, getFilesFor, listAccess]);
+
+  // Load "my" files and access list automatically whenever the active account changes.
+  useEffect(() => {
+    if (account) {
+      getFilesFor(account);
+      listAccess();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [account]);
 
   return (
     <div id="center">
       <span className="eyebrow">Decentralized file vault</span>
       <h1>OpenVault</h1>
 
-      {/* Connect Wallet */}
       {!account ? (
         <button className="seal" onClick={connectWallet}>
           <span className="dot" />
           Connect wallet
         </button>
       ) : (
-        <span className="seal connected" title={account}>
-          <span className="dot" />
-          {truncateAddress(account)}
-        </span>
+        <div className="wallet-row">
+          <span className="seal connected" title={account}>
+            <span className="dot" />
+            {truncateAddress(account)}
+          </span>
+          {network && (
+            <span className="chain-pill">
+              {network.name !== "unknown" ? network.name : `chain ${network.chainId}`}
+            </span>
+          )}
+          <button className="ghost small" onClick={switchAccount}>
+            Switch account
+          </button>
+          <button className="ghost small danger" onClick={disconnectWallet}>
+            Disconnect
+          </button>
+        </div>
       )}
+
+      <p className={`status ${status.tone}`}>{status.text}</p>
 
       <div id="spacer" />
 
       <div id="next-steps">
-        {/* File Upload / Files */}
         <div id="docs" className="panel">
-          <h2>Files</h2>
+          <h2>// Files</h2>
           <p className="hint">Encrypted uploads stored on IPFS, indexed on-chain.</p>
           <div className="actions">
             <input
               type="file"
               onChange={(e) => setSelectedFile(e.target.files[0])}
+              disabled={!account || busy === "upload"}
             />
-            <button className="primary" onClick={uploadAndStore}>Upload & store</button>
-            <button onClick={getFiles}>Get files</button>
+            <button
+              className="primary"
+              onClick={uploadAndStore}
+              disabled={!account || busy === "upload"}
+            >
+              {busy === "upload" ? "Uploading..." : "Upload & store"}
+            </button>
+            <button
+              onClick={() => getFilesFor(account)}
+              disabled={!account || busy === "files"}
+            >
+              View My Files
+            </button>
+            <button
+              onClick={() => getFilesFor(friend)}
+              disabled={!account || busy === "files"}
+            >
+              View Friend's Files
+            </button>
           </div>
           <ul className="item-list">
             {files.length === 0 ? (
@@ -157,20 +365,34 @@ function App() {
           </ul>
         </div>
 
-        {/* Access Management */}
         <div className="panel">
-          <h2>Manage access</h2>
+          <h2>// Manage access</h2>
           <p className="hint">Grant or revoke a wallet's permission to view your files.</p>
           <div className="actions">
             <input
               type="text"
               value={friend}
-              onChange={(e) => setFriend(e.target.value)}
-              placeholder="Friend's address"
+              onChange={(e) => setFriend(e.target.value.trim())}
+              placeholder="Friend's address (0x...)"
+              disabled={!account}
             />
-            <button className="primary" onClick={grantAccess}>Grant</button>
-            <button className="danger" onClick={revokeAccess}>Revoke</button>
-            <button onClick={listAccess}>List access</button>
+            <button
+              className="primary"
+              onClick={grantAccess}
+              disabled={!account || busy === "grant"}
+            >
+              {busy === "grant" ? "Granting..." : "Grant"}
+            </button>
+            <button
+              className="danger"
+              onClick={revokeAccess}
+              disabled={!account || busy === "revoke"}
+            >
+              {busy === "revoke" ? "Revoking..." : "Revoke"}
+            </button>
+            <button onClick={listAccess} disabled={!account || busy === "list"}>
+              List access
+            </button>
           </div>
           <ul className="item-list">
             {accessList.length === 0 ? (
@@ -188,8 +410,6 @@ function App() {
           </ul>
         </div>
       </div>
-
-      <div className="ticks" />
     </div>
   );
 }
