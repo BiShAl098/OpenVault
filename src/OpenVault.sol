@@ -1,57 +1,82 @@
-
-pragma solidity >=0.7.0 <0.9.0;
+// SPDX-License-Identifier: GPL-3.0
+pragma solidity ^0.8.13;
 
 contract OpenVault {
+    // 🔑 Struct for access records
     struct Access {
         address user;
         bool granted;
     }
 
+    // 📂 Storage mappings
     mapping(address => string[]) private files;
     mapping(address => mapping(address => bool)) private permissions;
     mapping(address => Access[]) private accessRecords;
 
-    event FileStored(address indexed owner, string url);
-    event AccessGranted(address indexed owner, address indexed user);
-    event AccessRevoked(address indexed owner, address indexed user);
+    // ⚡ Custom errors (gas-efficient)
+    error AccessDenied();
+    error NotOwner();
 
-    function storeFile(address _user, string memory url) external {
+    // 📢 Events for frontend
+    event FileStored(address indexed owner, string url);
+    event AccessChanged(address indexed owner, address indexed user, bool granted);
+
+    // 🔒 Modifier for ownership checks
+    modifier onlyOwner(address _user) {
+        if (_user != msg.sender) revert NotOwner();
+        _;
+    }
+
+    // 📝 Store a file (IPFS URL)
+    function storeFile(address _user, string memory url) external onlyOwner(_user) {
         files[_user].push(url);
         emit FileStored(_user, url);
     }
 
+    // ✅ Grant access to another user
     function grantAccess(address user) external {
         permissions[msg.sender][user] = true;
+        Access[] storage records = accessRecords[msg.sender];
         bool found = false;
-        for (uint i = 0; i < accessRecords[msg.sender].length; i++) {
-            if (accessRecords[msg.sender][i].user == user) {
-                accessRecords[msg.sender][i].granted = true;
+
+        for (uint i = 0; i < records.length; i++) {
+            if (records[i].user == user) {
+                records[i].granted = true;
                 found = true;
                 break;
             }
         }
         if (!found) {
-            accessRecords[msg.sender].push(Access(user, true));
+            records.push(Access(user, true));
         }
-        emit AccessGranted(msg.sender, user);
+
+        emit AccessChanged(msg.sender, user, true);
     }
 
+    // ❌ Revoke access
     function revokeAccess(address user) external {
         permissions[msg.sender][user] = false;
-        for (uint i = 0; i < accessRecords[msg.sender].length; i++) {
-            if (accessRecords[msg.sender][i].user == user) {
-                accessRecords[msg.sender][i].granted = false;
+        Access[] storage records = accessRecords[msg.sender];
+
+        for (uint i = 0; i < records.length; i++) {
+            if (records[i].user == user) {
+                records[i].granted = false;
                 break;
             }
         }
-        emit AccessRevoked(msg.sender, user);
+
+        emit AccessChanged(msg.sender, user, false);
     }
 
+    // 📂 Get files (only owner or allowed user)
     function getFiles(address _user) external view returns (string[] memory) {
-        require(_user == msg.sender || permissions[_user][msg.sender], "Access denied");
+        if (_user != msg.sender && !permissions[_user][msg.sender]) {
+            revert AccessDenied();
+        }
         return files[_user];
     }
 
+    // 📜 List all access records
     function listAccess() external view returns (Access[] memory) {
         return accessRecords[msg.sender];
     }

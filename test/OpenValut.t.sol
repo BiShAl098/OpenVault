@@ -1,7 +1,8 @@
+// SPDX-License-Identifier: GPL-3.0
 pragma solidity ^0.8.13;
 
 import "forge-std/Test.sol";
-import "../src/OpenVault.sol"; // updated contract name
+import "../src/OpenVault.sol";
 
 contract OpenVaultTest is Test {
     OpenVault vault;
@@ -31,7 +32,7 @@ contract OpenVaultTest is Test {
         vault.revokeAccess(other);
         vault.storeFile(address(this), "ipfs://Qm789...");
         vm.prank(other);
-        vm.expectRevert(); // should revert since access revoked
+        vm.expectRevert(OpenVault.AccessDenied.selector);
         vault.getFiles(address(this));
     }
 }
