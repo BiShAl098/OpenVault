@@ -1,7 +1,5 @@
 name: CI
 
-permissions: {}
-
 on:
   push:
   pull_request:
@@ -9,18 +7,14 @@ on:
 
 jobs:
   check:
-    name: Foundry project
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-          submodules: recursive
+      - uses: actions/checkout@v4
 
       - name: Install Foundry
-        uses: foundry-rs/foundry-toolchain@v1
+        run: curl -L https://foundry.paradigm.xyz | bash
+      - name: Update PATH
+        run: echo "$HOME/.foundry/bin" >> $GITHUB_PATH
 
       - name: Show Forge version
         run: forge --version
