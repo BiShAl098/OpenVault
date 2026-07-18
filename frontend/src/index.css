@@ -1,19 +1,27 @@
+@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
 :root {
-  --text: #6b6375;
-  --text-h: #08060d;
-  --bg: #fff;
-  --border: #e5e4e7;
-  --code-bg: #f4f3ec;
-  --accent: #aa3bff;
-  --accent-bg: rgba(170, 59, 255, 0.1);
-  --accent-border: rgba(170, 59, 255, 0.5);
+  --text: #5b6270;
+  --text-h: #14161b;
+  --bg: #f4f5f7;
+  --surface: #ffffff;
+  --border: #dde0e5;
+  --code-bg: #eceef1;
+  --accent: #a9721f;
+  --accent-bg: rgba(169, 114, 31, 0.1);
+  --accent-border: rgba(169, 114, 31, 0.45);
+  --danger: #b23b2e;
+  --danger-bg: rgba(178, 59, 46, 0.1);
+  --danger-border: rgba(178, 59, 46, 0.4);
+  --success: #2f8f5b;
+  --success-bg: rgba(47, 143, 91, 0.1);
   --social-bg: rgba(244, 243, 236, 0.5);
   --shadow:
     rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
 
   --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --mono: ui-monospace, Consolas, monospace;
+  --heading: 'Space Grotesk', var(--sans);
+  --mono: 'JetBrains Mono', ui-monospace, Consolas, monospace;
 
   font: 18px/145% var(--sans);
   letter-spacing: 0.18px;
@@ -32,14 +40,20 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --text: #9ca3af;
-    --text-h: #f3f4f6;
-    --bg: #16171d;
-    --border: #2e303a;
-    --code-bg: #1f2028;
-    --accent: #c084fc;
-    --accent-bg: rgba(192, 132, 252, 0.15);
-    --accent-border: rgba(192, 132, 252, 0.5);
+    --text: #9096a3;
+    --text-h: #f1f2f5;
+    --bg: #0b0c10;
+    --surface: #14161c;
+    --border: #262933;
+    --code-bg: #191c23;
+    --accent: #d9a441;
+    --accent-bg: rgba(217, 164, 65, 0.12);
+    --accent-border: rgba(217, 164, 65, 0.45);
+    --danger: #e0685a;
+    --danger-bg: rgba(224, 104, 90, 0.12);
+    --danger-border: rgba(224, 104, 90, 0.4);
+    --success: #5fc389;
+    --success-bg: rgba(95, 195, 137, 0.12);
     --social-bg: rgba(47, 48, 58, 0.5);
     --shadow:
       rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
@@ -69,26 +83,26 @@ body {
 h1,
 h2 {
   font-family: var(--heading);
-  font-weight: 500;
+  font-weight: 600;
   color: var(--text-h);
 }
 
 h1 {
-  font-size: 56px;
-  letter-spacing: -1.68px;
+  font-size: 52px;
+  letter-spacing: -1.2px;
   margin: 32px 0;
   @media (max-width: 1024px) {
-    font-size: 36px;
+    font-size: 34px;
     margin: 20px 0;
   }
 }
 h2 {
-  font-size: 24px;
+  font-size: 21px;
   line-height: 118%;
-  letter-spacing: -0.24px;
+  letter-spacing: -0.1px;
   margin: 0 0 8px;
   @media (max-width: 1024px) {
-    font-size: 20px;
+    font-size: 19px;
   }
 }
 p {

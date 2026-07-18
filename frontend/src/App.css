@@ -1,79 +1,113 @@
-.counter {
-  font-size: 16px;
-  padding: 5px 10px;
-  border-radius: 5px;
-  color: var(--accent);
-  background: var(--accent-bg);
-  border: 2px solid transparent;
-  transition: border-color 0.3s;
-  margin-bottom: 24px;
-
-  &:hover {
-    border-color: var(--accent-border);
-  }
-  &:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
-}
-
-.hero {
-  position: relative;
-
-  .base,
-  .framework,
-  .vite {
-    inset-inline: 0;
-    margin: 0 auto;
-  }
-
-  .base {
-    width: 170px;
-    position: relative;
-    z-index: 0;
-  }
-
-  .framework,
-  .vite {
-    position: absolute;
-  }
-
-  .framework {
-    z-index: 1;
-    top: 34px;
-    height: 28px;
-    transform: perspective(2000px) rotateZ(300deg) rotateX(44deg) rotateY(39deg)
-      scale(1.4);
-  }
-
-  .vite {
-    z-index: 0;
-    top: 107px;
-    height: 26px;
-    width: auto;
-    transform: perspective(2000px) rotateZ(300deg) rotateX(40deg) rotateY(39deg)
-      scale(0.8);
-  }
-}
+/* ---------- Hero / wallet seal ---------- */
 
 #center {
   display: flex;
   flex-direction: column;
-  gap: 25px;
+  gap: 20px;
   place-content: center;
   place-items: center;
   flex-grow: 1;
+  position: relative;
+  padding-top: 56px;
 
   @media (max-width: 1024px) {
-    padding: 32px 20px 24px;
-    gap: 18px;
+    padding: 48px 20px 24px;
+    gap: 16px;
   }
 }
+
+/* Concentric dial rings behind the title — the page's one signature flourish,
+   a quiet nod to a vault door rather than a literal illustration. */
+#center::before {
+  content: '';
+  position: absolute;
+  top: -60px;
+  left: 50%;
+  width: 460px;
+  height: 460px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: repeating-radial-gradient(
+    circle,
+    transparent 0,
+    transparent 26px,
+    var(--border) 27px
+  );
+  opacity: 0.55;
+  mask-image: radial-gradient(circle, black 35%, transparent 72%);
+  -webkit-mask-image: radial-gradient(circle, black 35%, transparent 72%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.eyebrow {
+  position: relative;
+  z-index: 1;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 2.5px;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+#center h1 {
+  position: relative;
+  z-index: 1;
+  margin: 4px 0 0;
+}
+
+.seal {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--mono);
+  font-size: 14px;
+  padding: 9px 18px 9px 14px;
+  border-radius: 999px;
+  color: var(--accent);
+  background: var(--accent-bg);
+  border: 1px solid var(--accent-border);
+  cursor: pointer;
+  transition: background 0.25s, box-shadow 0.25s, transform 0.15s;
+}
+
+.seal:hover {
+  box-shadow: var(--shadow);
+}
+
+.seal:active {
+  transform: scale(0.98);
+}
+
+.seal:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.seal .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.seal.connected .dot {
+  background: var(--success);
+  box-shadow: 0 0 0 3px var(--success-bg);
+}
+
+/* ---------- Ledger panels ---------- */
 
 #next-steps {
   display: flex;
   border-top: 1px solid var(--border);
   text-align: left;
+  position: relative;
+  z-index: 1;
 
   & > div {
     flex: 1 1 0;
@@ -81,12 +115,6 @@
     @media (max-width: 1024px) {
       padding: 24px 20px;
     }
-  }
-
-  .icon {
-    margin-bottom: 16px;
-    width: 22px;
-    height: 22px;
   }
 
   @media (max-width: 1024px) {
@@ -104,60 +132,201 @@
   }
 }
 
-#next-steps ul {
-  list-style: none;
-  padding: 0;
+.panel h2 {
   display: flex;
+  align-items: center;
   gap: 8px;
-  margin: 32px 0 0;
+}
 
-  .logo {
-    height: 18px;
-  }
+.panel h2::before {
+  content: '//';
+  font-family: var(--mono);
+  font-weight: 500;
+  font-size: 16px;
+  color: var(--accent);
+}
 
-  a {
-    color: var(--text-h);
-    font-size: 16px;
-    border-radius: 6px;
-    background: var(--social-bg);
-    display: flex;
-    padding: 6px 12px;
-    align-items: center;
-    gap: 8px;
-    text-decoration: none;
-    transition: box-shadow 0.3s;
-
-    &:hover {
-      box-shadow: var(--shadow);
-    }
-    .button-icon {
-      height: 18px;
-      width: 18px;
-    }
-  }
-
-  @media (max-width: 1024px) {
-    margin-top: 20px;
-    flex-wrap: wrap;
+@media (max-width: 1024px) {
+  .panel h2 {
     justify-content: center;
-
-    li {
-      flex: 1 1 calc(50% - 8px);
-    }
-
-    a {
-      width: 100%;
-      justify-content: center;
-      box-sizing: border-box;
-    }
   }
 }
 
+.panel .hint {
+  font-size: 14px;
+  color: var(--text);
+  margin: 4px 0 0;
+}
+
+/* ---------- Actions ---------- */
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-top: 16px;
+}
+
+button,
+input[type='text'],
+input[type='file']::file-selector-button {
+  font-family: var(--sans);
+  font-size: 14px;
+  border-radius: 6px;
+  transition: border-color 0.2s, background 0.2s, color 0.2s, box-shadow 0.2s;
+}
+
+button,
+input[type='file']::file-selector-button {
+  padding: 8px 16px;
+  cursor: pointer;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-h);
+  font-weight: 500;
+}
+
+button:hover,
+input[type='file']::file-selector-button:hover {
+  border-color: var(--accent-border);
+  box-shadow: var(--shadow);
+}
+
+button:focus-visible,
+input[type='text']:focus-visible,
+input[type='file']:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+/* Primary action per panel: the thing that actually changes state on-chain */
+button.primary {
+  background: var(--accent, #a9721f);
+  border-color: var(--accent, #a9721f);
+  color: var(--surface, #fff);
+}
+
+button.primary:hover {
+  filter: brightness(1.08);
+  border-color: var(--accent, #a9721f);
+}
+
+/* Destructive action */
+button.danger {
+  color: var(--danger, #b23b2e);
+  border-color: var(--danger-border, rgba(178, 59, 46, 0.4));
+  background: var(--danger-bg, rgba(178, 59, 46, 0.1));
+}
+
+button.danger:hover {
+  border-color: var(--danger);
+  box-shadow: none;
+  background: var(--danger-bg);
+}
+
+input[type='text'] {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  background: var(--code-bg);
+  color: var(--text-h);
+  min-width: 220px;
+  flex: 1 1 220px;
+  font-family: var(--mono);
+  font-size: 13px;
+}
+
+input[type='text']::placeholder {
+  color: var(--text);
+  font-family: var(--sans);
+}
+
+input[type='file'] {
+  font-size: 13px;
+  color: var(--text);
+  max-width: 100%;
+}
+
+/* ---------- Ledger lists ---------- */
+
+.item-list {
+  list-style: none;
+  padding: 0;
+  margin: 20px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.item-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px 12px;
+  background: var(--surface);
+  font-size: 13px;
+  font-family: var(--mono);
+}
+
+.item-list a {
+  color: var(--text-h);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.item-list a:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.item-list .empty {
+  color: var(--text);
+  font-family: var(--sans);
+  font-style: italic;
+  border-style: dashed;
+  background: transparent;
+  justify-content: center;
+}
+
+.pill {
+  flex-shrink: 0;
+  font-family: var(--sans);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+
+.pill.granted {
+  color: var(--success, #2f8f5b);
+  background: var(--success-bg, rgba(47, 143, 91, 0.1));
+}
+
+.pill.revoked {
+  color: var(--danger, #b23b2e);
+  background: var(--danger-bg, rgba(178, 59, 46, 0.1));
+}
+
+/* ---------- Dividers ---------- */
+
 #spacer {
-  height: 88px;
+  height: 64px;
   border-top: 1px solid var(--border);
+  position: relative;
+  z-index: 1;
   @media (max-width: 1024px) {
-    height: 48px;
+    height: 40px;
   }
 }
 
