@@ -9,8 +9,7 @@ import dotenv from "dotenv";
 import { readFileSync } from "fs";
 
 dotenv.config();
-
-const OpenVaultABI = JSON.parse(
+const { abi: OpenVaultABI } = JSON.parse(
   readFileSync(new URL("./OpenVaultABI.json", import.meta.url))
 );
 
