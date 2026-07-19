@@ -25,7 +25,6 @@ function truncateAddress(address) {
 }
 
 function extractError(err) {
-  // Pull the most useful message out of an ethers/MetaMask error
   try {
     return (
       err?.reason ||
@@ -58,8 +57,13 @@ function App() {
   const [status, setStatus] = useState({ text: "", tone: "idle" });
   const [busy, setBusy] = useState(null);
 
-  // pollingRef holds the interval id for periodic refresh
   const pollingRef = useRef(null);
+  // Mirrors `busy` without being a dependency of the polling effect, so the
+  // interval isn't torn down and recreated every time any action starts/stops.
+  const busyRef = useRef(null);
+  useEffect(() => {
+    busyRef.current = busy;
+  }, [busy]);
 
   function setMsg(text, tone = "idle") {
     setStatus({ text, tone });
@@ -112,7 +116,6 @@ function App() {
     setFiles([]);
     setAccessList([]);
     setMsg("Wallet disconnected.", "idle");
-    // stop polling if any
     if (pollingRef.current) {
       clearInterval(pollingRef.current);
       pollingRef.current = null;
@@ -177,41 +180,44 @@ function App() {
     }
   }
 
-  const getFilesFor = useCallback(
-    async (address) => {
-      if (!address || !safeIsAddress(address)) {
-        setMsg("Enter a valid wallet address.", "error");
-        return;
+  // `silent` = true for background polling refreshes: updates the underlying
+  // data but never touches `busy` (so buttons don't flicker disabled) or the
+  // status line (so it doesn't stomp over a message from a real user action).
+  const getFilesFor = useCallback(async (address, silent = false) => {
+    if (!address || !safeIsAddress(address)) {
+      if (!silent) setMsg("Enter a valid wallet address.", "error");
+      return;
+    }
+    try {
+      if (!silent) setBusy("files");
+      const { contract } = await getContractAndSigner();
+      const result = await contract.getFiles(address);
+      const normalized = Array.isArray(result) ? result.map(String) : [];
+      setFiles(normalized);
+      if (!silent) {
+        setMsg(
+          normalized.length === 0 ? "No files found for that address." : `Loaded ${normalized.length} file(s).`,
+          "success"
+        );
       }
-      try {
-        setBusy("files");
-        const { contract } = await getContractAndSigner();
-        // call as a static call (view) — ethers will do this automatically for view functions
-        const result = await contract.getFiles(address);
-        // normalize result to array of strings
-        const normalized = Array.isArray(result) ? result.map(String) : [];
-        setFiles(normalized);
-        setMsg(normalized.length === 0 ? "No files found for that address." : `Loaded ${normalized.length} file(s).`, "success");
-      } catch (err) {
-        console.error("GetFilesFor error:", err);
-        const msg = extractError(err);
-        // handle common revert reasons gracefully
-        if (String(msg).includes("AccessDenied") || String(msg).toLowerCase().includes("access denied")) {
-          setFiles([]);
-          setMsg("Couldn't load files — access denied for that address.", "error");
-        } else if (String(msg).includes("missing revert data") || String(msg).includes("Internal JSON-RPC error")) {
-          setFiles([]);
-          setMsg("Couldn't load files — RPC error from provider. Try switching network or restarting MetaMask.", "error");
-        } else {
-          setFiles([]);
-          setMsg(`Couldn't load files — ${msg}`, "error");
-        }
-      } finally {
-        setBusy(null);
+    } catch (err) {
+      console.error("GetFilesFor error:", err);
+      if (silent) return; // don't surface background poll errors to the UI
+      const msg = extractError(err);
+      if (String(msg).includes("AccessDenied") || String(msg).toLowerCase().includes("access denied")) {
+        setFiles([]);
+        setMsg("Couldn't load files — access denied for that address.", "error");
+      } else if (String(msg).includes("missing revert data") || String(msg).includes("Internal JSON-RPC error")) {
+        setFiles([]);
+        setMsg("Couldn't load files — RPC error from provider. Try switching network or restarting MetaMask.", "error");
+      } else {
+        setFiles([]);
+        setMsg(`Couldn't load files — ${msg}`, "error");
       }
-    },
-    []
-  );
+    } finally {
+      if (!silent) setBusy(null);
+    }
+  }, []);
 
   // ---------- access control ----------
 
@@ -253,15 +259,13 @@ function App() {
     }
   }
 
-  const listAccess = useCallback(async () => {
+  const listAccess = useCallback(async (silent = false) => {
     try {
-      setBusy("list");
+      if (!silent) setBusy("list");
       const { contract } = await getContractAndSigner();
       const result = await contract.listAccess();
-      // result may be array of structs; normalize to { user, granted }
       const normalized = Array.isArray(result)
         ? result.map((r) => {
-            // r might be an object or array; try to extract fields safely
             if (r && typeof r === "object") {
               return {
                 user: r.user ?? r[0] ?? "",
@@ -272,9 +276,10 @@ function App() {
           })
         : [];
       setAccessList(normalized);
-      if (normalized.length === 0) setMsg("No access entries yet.", "idle");
+      if (!silent && normalized.length === 0) setMsg("No access entries yet.", "idle");
     } catch (err) {
       console.error("ListAccess error:", err);
+      if (silent) return;
       const msg = extractError(err);
       if (String(msg).includes("AccessDenied")) {
         setAccessList([]);
@@ -284,13 +289,12 @@ function App() {
         setMsg(`Couldn't load access list — ${msg}`, "error");
       }
     } finally {
-      setBusy(null);
+      if (!silent) setBusy(null);
     }
   }, []);
 
   // ---------- lifecycle ----------
 
-  // Auto-connect check and wallet event handlers
   useEffect(() => {
     if (!window.ethereum) return;
 
@@ -317,7 +321,6 @@ function App() {
       }
     }
     function handleChainChanged() {
-      // simplest: reload so provider/contract assumptions reset
       window.location.reload();
     }
 
@@ -334,10 +337,10 @@ function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Instead of using contract.on (which can create provider filters and cause RPC errors
-  // on some providers), use a simple polling loop to refresh files and access list.
+  // Background refresh: silent, doesn't depend on `busy` so it doesn't get
+  // torn down/rebuilt every time a button is clicked, and pauses while the
+  // tab isn't visible so it's not hammering the RPC endpoint for nothing.
   useEffect(() => {
-    // clear any existing polling
     if (pollingRef.current) {
       clearInterval(pollingRef.current);
       pollingRef.current = null;
@@ -345,17 +348,14 @@ function App() {
 
     if (!account) return;
 
-    // immediate fetch
-    getFilesFor(account);
-    listAccess();
+    getFilesFor(account, true);
+    listAccess(true);
 
-    // poll every 12 seconds (adjustable)
     pollingRef.current = setInterval(() => {
-      // don't overlap calls
-      if (!busy) {
-        getFilesFor(account).catch((e) => console.error("poll getFilesFor error:", e));
-        listAccess().catch((e) => console.error("poll listAccess error:", e));
-      }
+      if (document.hidden) return;
+      if (busyRef.current) return; // don't collide with an in-flight user action
+      getFilesFor(account, true).catch((e) => console.error("poll getFilesFor error:", e));
+      listAccess(true).catch((e) => console.error("poll listAccess error:", e));
     }, 12_000);
 
     return () => {
@@ -364,7 +364,7 @@ function App() {
         pollingRef.current = null;
       }
     };
-  }, [account, getFilesFor, listAccess, busy]);
+  }, [account, getFilesFor, listAccess]);
 
   // ---------- UI ----------
 
@@ -458,7 +458,7 @@ function App() {
             <button className="danger" onClick={revokeAccess} disabled={!account || busy === "revoke"}>
               {busy === "revoke" ? "Revoking..." : "Revoke"}
             </button>
-            <button onClick={listAccess} disabled={!account || busy === "list"}>
+            <button onClick={() => listAccess()} disabled={!account || busy === "list"}>
               List access
             </button>
           </div>
