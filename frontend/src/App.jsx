@@ -1,17 +1,17 @@
-import { useState, useEffect, useCallback } from "react";
+// App.jsx
+import { useState, useEffect, useCallback, useRef } from "react";
 import { ethers } from "ethers";
 import axios from "axios";
 import OpenVaultABI from "./OpenVaultABI.json";
 import "./App.css";
 
-const CONTRACT_ADDRESS = import.meta.env.VITE_CONTRACT_ADDRESS || "0x5FbDB2315678afecb367f032d93F642f64180aa3";
+const CONTRACT_ADDRESS = import.meta.env.VITE_CONTRACT_ADDRESS;
 const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || "http://localhost:5000";
 
-// Explicitly tell ethers what network this is instead of letting BrowserProvider
-// auto-detect it. On unrecognized custom chains (like Anvil's 31337), ethers v6's
-// auto-detection probes for network features — including an ENS registry — and
-// throws "network does not support ENS" on every call when that probe fails.
-// Passing a static network object skips that probing entirely.
+/**
+ * Build a BrowserProvider with a static network object to avoid ENS probing issues
+ * on custom/local chains (Anvil, Hardhat, etc).
+ */
 async function buildProvider() {
   if (!window.ethereum) throw new Error("MetaMask isn't installed.");
   const chainIdHex = await window.ethereum.request({ method: "eth_chainId" });
@@ -24,16 +24,28 @@ function truncateAddress(address) {
   return `${address.slice(0, 6)}…${address.slice(-4)}`;
 }
 
-// Pull the most useful message out of an ethers/MetaMask error
 function extractError(err) {
-  return (
-    err?.reason ||
-    err?.shortMessage ||
-    err?.data?.message ||
-    err?.info?.error?.message ||
-    err?.message ||
-    "Unknown error"
-  );
+  // Pull the most useful message out of an ethers/MetaMask error
+  try {
+    return (
+      err?.reason ||
+      err?.shortMessage ||
+      err?.data?.message ||
+      err?.info?.error?.message ||
+      err?.message ||
+      String(err)
+    );
+  } catch {
+    return "Unknown error";
+  }
+}
+
+function safeIsAddress(addr) {
+  try {
+    return ethers.isAddress(addr);
+  } catch {
+    return false;
+  }
 }
 
 function App() {
@@ -44,7 +56,10 @@ function App() {
   const [account, setAccount] = useState(null);
   const [network, setNetwork] = useState(null);
   const [status, setStatus] = useState({ text: "", tone: "idle" });
-  const [busy, setBusy] = useState(null); // name of the in-flight action, or null
+  const [busy, setBusy] = useState(null);
+
+  // pollingRef holds the interval id for periodic refresh
+  const pollingRef = useRef(null);
 
   function setMsg(text, tone = "idle") {
     setStatus({ text, tone });
@@ -60,9 +75,12 @@ function App() {
     try {
       const provider = await buildProvider();
       const accounts = await provider.send("eth_requestAccounts", []);
+      if (!accounts || accounts.length === 0) {
+        setMsg("No accounts returned by wallet.", "error");
+        return;
+      }
       setAccount(accounts[0]);
-      const net = await provider.getNetwork();
-      setNetwork(net);
+      setNetwork(await provider.getNetwork());
       setMsg("Wallet connected.", "success");
     } catch (err) {
       console.error("Wallet connect error:", err);
@@ -70,9 +88,6 @@ function App() {
     }
   }
 
-  // Force MetaMask's account picker so the user can switch accounts.
-  // MetaMask has no direct "switch active account" call — re-requesting
-  // permissions is the standard way to reopen the picker.
   async function switchAccount() {
     if (!window.ethereum) return;
     try {
@@ -82,8 +97,10 @@ function App() {
       });
       const provider = await buildProvider();
       const accounts = await provider.send("eth_requestAccounts", []);
-      setAccount(accounts[0]);
-      setMsg(`Switched to ${truncateAddress(accounts[0])}.`, "success");
+      if (accounts && accounts.length > 0) {
+        setAccount(accounts[0]);
+        setMsg(`Switched to ${truncateAddress(accounts[0])}.`, "success");
+      }
     } catch (err) {
       console.error("Switch account error:", err);
       setMsg(`Couldn't switch account — ${extractError(err)}`, "error");
@@ -95,12 +112,19 @@ function App() {
     setFiles([]);
     setAccessList([]);
     setMsg("Wallet disconnected.", "idle");
+    // stop polling if any
+    if (pollingRef.current) {
+      clearInterval(pollingRef.current);
+      pollingRef.current = null;
+    }
   }
 
   async function getContractAndSigner() {
     if (!window.ethereum) throw new Error("MetaMask isn't installed.");
+    if (!CONTRACT_ADDRESS) throw new Error("CONTRACT_ADDRESS is not set.");
     const provider = await buildProvider();
     const signer = await provider.getSigner();
+    if (!signer) throw new Error("No signer available. Connect your wallet.");
     const contract = new ethers.Contract(CONTRACT_ADDRESS, OpenVaultABI.abi, signer);
     return { contract, signer, provider };
   }
@@ -113,12 +137,16 @@ function App() {
 
     try {
       setBusy("upload");
-      setMsg("Uploading to Pinata...", "pending");
+      setMsg("Uploading to backend...", "pending");
 
       const data = new FormData();
       data.append("file", selectedFile);
 
-      const res = await axios.post(`${BACKEND_URL}/upload`, data);
+      const res = await axios.post(`${BACKEND_URL}/upload`, data, {
+        headers: { "Content-Type": "multipart/form-data" },
+        timeout: 30_000,
+      });
+
       const ipfsHash = res.data?.ipfsHash;
       if (!ipfsHash) {
         setMsg("Upload failed — no hash returned from server.", "error");
@@ -139,8 +167,8 @@ function App() {
       await getFilesFor(ownerAddress);
     } catch (err) {
       console.error("Upload error:", err);
-      if (err.response) {
-        setMsg(`Upload failed — ${err.response.data?.error || "server error"}.`, "error");
+      if (axios.isAxiosError(err) && err.code === "ECONNREFUSED") {
+        setMsg("Upload failed — backend not running (connection refused).", "error");
       } else {
         setMsg(`Upload failed — ${extractError(err)}`, "error");
       }
@@ -149,33 +177,46 @@ function App() {
     }
   }
 
-  const getFilesFor = useCallback(async (address) => {
-    if (!address || !ethers.isAddress(address)) {
-      setMsg("Enter a valid wallet address.", "error");
-      return;
-    }
-    try {
-      setBusy("files");
-      const { contract } = await getContractAndSigner();
-      const result = await contract.getFiles(address);
-      setFiles(result);
-      if (result.length === 0) {
-        setMsg("No files found for that address (or you don't have access).", "idle");
-      } else {
-        setMsg(`Loaded ${result.length} file(s).`, "success");
+  const getFilesFor = useCallback(
+    async (address) => {
+      if (!address || !safeIsAddress(address)) {
+        setMsg("Enter a valid wallet address.", "error");
+        return;
       }
-    } catch (err) {
-      console.error("GetFilesFor error:", err);
-      setMsg(`Couldn't load files — ${extractError(err)}`, "error");
-    } finally {
-      setBusy(null);
-    }
-  }, []);
+      try {
+        setBusy("files");
+        const { contract } = await getContractAndSigner();
+        // call as a static call (view) — ethers will do this automatically for view functions
+        const result = await contract.getFiles(address);
+        // normalize result to array of strings
+        const normalized = Array.isArray(result) ? result.map(String) : [];
+        setFiles(normalized);
+        setMsg(normalized.length === 0 ? "No files found for that address." : `Loaded ${normalized.length} file(s).`, "success");
+      } catch (err) {
+        console.error("GetFilesFor error:", err);
+        const msg = extractError(err);
+        // handle common revert reasons gracefully
+        if (String(msg).includes("AccessDenied") || String(msg).toLowerCase().includes("access denied")) {
+          setFiles([]);
+          setMsg("Couldn't load files — access denied for that address.", "error");
+        } else if (String(msg).includes("missing revert data") || String(msg).includes("Internal JSON-RPC error")) {
+          setFiles([]);
+          setMsg("Couldn't load files — RPC error from provider. Try switching network or restarting MetaMask.", "error");
+        } else {
+          setFiles([]);
+          setMsg(`Couldn't load files — ${msg}`, "error");
+        }
+      } finally {
+        setBusy(null);
+      }
+    },
+    []
+  );
 
   // ---------- access control ----------
 
   async function grantAccess() {
-    if (!ethers.isAddress(friend)) return setMsg("Enter a valid friend address.", "error");
+    if (!safeIsAddress(friend)) return setMsg("Enter a valid friend address.", "error");
     try {
       setBusy("grant");
       setMsg("Confirm the transaction in MetaMask...", "pending");
@@ -194,7 +235,7 @@ function App() {
   }
 
   async function revokeAccess() {
-    if (!ethers.isAddress(friend)) return setMsg("Enter a valid friend address.", "error");
+    if (!safeIsAddress(friend)) return setMsg("Enter a valid friend address.", "error");
     try {
       setBusy("revoke");
       setMsg("Confirm the transaction in MetaMask...", "pending");
@@ -217,10 +258,31 @@ function App() {
       setBusy("list");
       const { contract } = await getContractAndSigner();
       const result = await contract.listAccess();
-      setAccessList(result);
+      // result may be array of structs; normalize to { user, granted }
+      const normalized = Array.isArray(result)
+        ? result.map((r) => {
+            // r might be an object or array; try to extract fields safely
+            if (r && typeof r === "object") {
+              return {
+                user: r.user ?? r[0] ?? "",
+                granted: Boolean(r.granted ?? r[1]),
+              };
+            }
+            return { user: String(r), granted: true };
+          })
+        : [];
+      setAccessList(normalized);
+      if (normalized.length === 0) setMsg("No access entries yet.", "idle");
     } catch (err) {
       console.error("ListAccess error:", err);
-      setMsg(`Couldn't load access list — ${extractError(err)}`, "error");
+      const msg = extractError(err);
+      if (String(msg).includes("AccessDenied")) {
+        setAccessList([]);
+        setMsg("Couldn't load access list — access denied.", "error");
+      } else {
+        setAccessList([]);
+        setMsg(`Couldn't load access list — ${msg}`, "error");
+      }
     } finally {
       setBusy(null);
     }
@@ -228,8 +290,7 @@ function App() {
 
   // ---------- lifecycle ----------
 
-  // Reconnect silently on load if the site already has permission, and react
-  // to the user switching or locking accounts from inside MetaMask itself.
+  // Auto-connect check and wallet event handlers
   useEffect(() => {
     if (!window.ethereum) return;
 
@@ -248,7 +309,7 @@ function App() {
     checkExistingConnection();
 
     function handleAccountsChanged(accounts) {
-      if (accounts.length === 0) {
+      if (!accounts || accounts.length === 0) {
         disconnectWallet();
       } else {
         setAccount(accounts[0]);
@@ -256,49 +317,56 @@ function App() {
       }
     }
     function handleChainChanged() {
-      // Safest option: contract state assumptions can change across chains.
+      // simplest: reload so provider/contract assumptions reset
       window.location.reload();
     }
 
     window.ethereum.on("accountsChanged", handleAccountsChanged);
     window.ethereum.on("chainChanged", handleChainChanged);
     return () => {
-      window.ethereum.removeListener("accountsChanged", handleAccountsChanged);
-      window.ethereum.removeListener("chainChanged", handleChainChanged);
+      try {
+        window.ethereum.removeListener("accountsChanged", handleAccountsChanged);
+        window.ethereum.removeListener("chainChanged", handleChainChanged);
+      } catch {
+        // ignore if provider removed or not present
+      }
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Listen for on-chain events emitted by the contract itself.
+  // Instead of using contract.on (which can create provider filters and cause RPC errors
+  // on some providers), use a simple polling loop to refresh files and access list.
   useEffect(() => {
-    if (!window.ethereum || !account) return;
-    let contractRef;
-
-    async function setupListeners() {
-      const { contract } = await getContractAndSigner();
-      contractRef = contract;
-
-      contract.on("FileStored", (owner) => {
-        if (owner.toLowerCase() === account.toLowerCase()) getFilesFor(owner);
-      });
-      contract.on("AccessChanged", (owner) => {
-        if (owner.toLowerCase() === account.toLowerCase()) listAccess();
-      });
+    // clear any existing polling
+    if (pollingRef.current) {
+      clearInterval(pollingRef.current);
+      pollingRef.current = null;
     }
-    setupListeners();
+
+    if (!account) return;
+
+    // immediate fetch
+    getFilesFor(account);
+    listAccess();
+
+    // poll every 12 seconds (adjustable)
+    pollingRef.current = setInterval(() => {
+      // don't overlap calls
+      if (!busy) {
+        getFilesFor(account).catch((e) => console.error("poll getFilesFor error:", e));
+        listAccess().catch((e) => console.error("poll listAccess error:", e));
+      }
+    }, 12_000);
 
     return () => {
-      if (contractRef) contractRef.removeAllListeners();
+      if (pollingRef.current) {
+        clearInterval(pollingRef.current);
+        pollingRef.current = null;
+      }
     };
-  }, [account, getFilesFor, listAccess]);
+  }, [account, getFilesFor, listAccess, busy]);
 
-  // Load "my" files and access list automatically whenever the active account changes.
-  useEffect(() => {
-    if (account) {
-      getFilesFor(account);
-      listAccess();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [account]);
+  // ---------- UI ----------
 
   return (
     <div id="center">
@@ -341,7 +409,7 @@ function App() {
           <div className="actions">
             <input
               type="file"
-              onChange={(e) => setSelectedFile(e.target.files[0])}
+              onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
               disabled={!account || busy === "upload"}
             />
             <button
@@ -351,16 +419,10 @@ function App() {
             >
               {busy === "upload" ? "Uploading..." : "Upload & store"}
             </button>
-            <button
-              onClick={() => getFilesFor(account)}
-              disabled={!account || busy === "files"}
-            >
+            <button onClick={() => getFilesFor(account)} disabled={!account || busy === "files"}>
               View My Files
             </button>
-            <button
-              onClick={() => getFilesFor(friend)}
-              disabled={!account || busy === "files"}
-            >
+            <button onClick={() => getFilesFor(friend)} disabled={!account || busy === "files"}>
               View Friend's Files
             </button>
           </div>
@@ -370,7 +432,9 @@ function App() {
             ) : (
               files.map((f, i) => (
                 <li key={i}>
-                  <a href={f} target="_blank" rel="noopener noreferrer">{f}</a>
+                  <a href={f} target="_blank" rel="noopener noreferrer">
+                    {f}
+                  </a>
                 </li>
               ))
             )}
@@ -388,18 +452,10 @@ function App() {
               placeholder="Friend's address (0x...)"
               disabled={!account}
             />
-            <button
-              className="primary"
-              onClick={grantAccess}
-              disabled={!account || busy === "grant"}
-            >
+            <button className="primary" onClick={grantAccess} disabled={!account || busy === "grant"}>
               {busy === "grant" ? "Granting..." : "Grant"}
             </button>
-            <button
-              className="danger"
-              onClick={revokeAccess}
-              disabled={!account || busy === "revoke"}
-            >
+            <button className="danger" onClick={revokeAccess} disabled={!account || busy === "revoke"}>
               {busy === "revoke" ? "Revoking..." : "Revoke"}
             </button>
             <button onClick={listAccess} disabled={!account || busy === "list"}>
