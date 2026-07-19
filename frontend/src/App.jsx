@@ -4,8 +4,20 @@ import axios from "axios";
 import OpenVaultABI from "./OpenVaultABI.json";
 import "./App.css";
 
-const CONTRACT_ADDRESS = "0x39Dd11C243Ac4Ac259080FA3AEa0167f3C59f37";
+const CONTRACT_ADDRESS = import.meta.env.VITE_CONTRACT_ADDRESS || "0x5FbDB2315678afecb367f032d93F642f64180aa3";
 const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || "http://localhost:5000";
+
+// Explicitly tell ethers what network this is instead of letting BrowserProvider
+// auto-detect it. On unrecognized custom chains (like Anvil's 31337), ethers v6's
+// auto-detection probes for network features — including an ENS registry — and
+// throws "network does not support ENS" on every call when that probe fails.
+// Passing a static network object skips that probing entirely.
+async function buildProvider() {
+  if (!window.ethereum) throw new Error("MetaMask isn't installed.");
+  const chainIdHex = await window.ethereum.request({ method: "eth_chainId" });
+  const chainId = parseInt(chainIdHex, 16);
+  return new ethers.BrowserProvider(window.ethereum, { chainId, name: "custom" });
+}
 
 function truncateAddress(address) {
   if (!address || address.length < 10) return address;
@@ -46,7 +58,7 @@ function App() {
       return;
     }
     try {
-      const provider = new ethers.BrowserProvider(window.ethereum, "any");
+      const provider = await buildProvider();
       const accounts = await provider.send("eth_requestAccounts", []);
       setAccount(accounts[0]);
       const net = await provider.getNetwork();
@@ -68,7 +80,7 @@ function App() {
         method: "wallet_requestPermissions",
         params: [{ eth_accounts: {} }],
       });
-      const provider = new ethers.BrowserProvider(window.ethereum, "any");
+      const provider = await buildProvider();
       const accounts = await provider.send("eth_requestAccounts", []);
       setAccount(accounts[0]);
       setMsg(`Switched to ${truncateAddress(accounts[0])}.`, "success");
@@ -87,7 +99,7 @@ function App() {
 
   async function getContractAndSigner() {
     if (!window.ethereum) throw new Error("MetaMask isn't installed.");
-    const provider = new ethers.BrowserProvider(window.ethereum, "any");
+    const provider = await buildProvider();
     const signer = await provider.getSigner();
     const contract = new ethers.Contract(CONTRACT_ADDRESS, OpenVaultABI.abi, signer);
     return { contract, signer, provider };
@@ -223,7 +235,7 @@ function App() {
 
     async function checkExistingConnection() {
       try {
-        const provider = new ethers.BrowserProvider(window.ethereum, "any");
+        const provider = await buildProvider();
         const accounts = await provider.send("eth_accounts", []);
         if (accounts.length > 0) {
           setAccount(accounts[0]);
