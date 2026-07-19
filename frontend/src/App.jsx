@@ -371,7 +371,13 @@ function App() {
   return (
     <div id="center">
       <span className="eyebrow">Decentralized file vault</span>
-      <h1>OpenVault</h1>
+      <img
+        src="/openvault-logo.png"
+        alt="OpenVault"
+        className="logo-mark"
+        width="350"
+        height="237"
+      />
 
       {!account ? (
         <button className="seal" onClick={connectWallet}>
