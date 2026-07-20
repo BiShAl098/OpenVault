@@ -1,31 +1,31 @@
-@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
 
 :root {
-  --text: #5b6270;
-  --text-h: #14161b;
-  --bg: #f4f5f7;
-  --surface: #ffffff;
-  --border: #dde0e5;
-  --code-bg: #eceef1;
-  --accent: #a9721f;
-  --accent-bg: rgba(169, 114, 31, 0.1);
-  --accent-border: rgba(169, 114, 31, 0.45);
-  --danger: #b23b2e;
-  --danger-bg: rgba(178, 59, 46, 0.1);
-  --danger-border: rgba(178, 59, 46, 0.4);
-  --success: #2f8f5b;
-  --success-bg: rgba(47, 143, 91, 0.1);
-  --social-bg: rgba(244, 243, 236, 0.5);
+  --text: #5f7c82;
+  --text-h: #d8f5f6;
+  --bg: #05070a;
+  --surface: #0a0f16;
+  --border: #163038;
+  --code-bg: #0e161f;
+  --accent: #2de2e6;
+  --accent-bg: rgba(45, 226, 230, 0.1);
+  --accent-border: rgba(45, 226, 230, 0.45);
+  --danger: #ff3860;
+  --danger-bg: rgba(255, 56, 96, 0.1);
+  --danger-border: rgba(255, 56, 96, 0.4);
+  --success: #39ff88;
+  --success-bg: rgba(57, 255, 136, 0.1);
+  --social-bg: rgba(10, 15, 22, 0.5);
   --shadow:
-    rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
+    rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
 
   --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --heading: 'Space Grotesk', var(--sans);
+  --heading: 'Chakra Petch', var(--sans);
   --mono: 'JetBrains Mono', ui-monospace, Consolas, monospace;
 
   font: 18px/145% var(--sans);
   letter-spacing: 0.18px;
-  color-scheme: light dark;
+  color-scheme: dark;
   color: var(--text);
   background: var(--bg);
   font-synthesis: none;
@@ -38,30 +38,8 @@
   }
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --text: #9096a3;
-    --text-h: #f1f2f5;
-    --bg: #0b0c10;
-    --surface: #14161c;
-    --border: #262933;
-    --code-bg: #191c23;
-    --accent: #d9a441;
-    --accent-bg: rgba(217, 164, 65, 0.12);
-    --accent-border: rgba(217, 164, 65, 0.45);
-    --danger: #e0685a;
-    --danger-bg: rgba(224, 104, 90, 0.12);
-    --danger-border: rgba(224, 104, 90, 0.4);
-    --success: #5fc389;
-    --success-bg: rgba(95, 195, 137, 0.12);
-    --social-bg: rgba(47, 48, 58, 0.5);
-    --shadow:
-      rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
-  }
-
-  #social .button-icon {
-    filter: invert(1) brightness(2);
-  }
+#social .button-icon {
+  filter: invert(1) brightness(2);
 }
 
 body {
