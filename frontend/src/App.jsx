@@ -370,8 +370,12 @@ function App() {
 
   return (
     <div id="center">
+      <div className="cyber-bg" aria-hidden="true">
+        <div className="grid-overlay" />
+        <div className="scanline" />
+      </div>
       <span className="eyebrow">Decentralized file vault</span>
-      <h1>OpenVault</h1>
+      <h1 data-text="OpenVault">OpenVault</h1>
 
       {!account ? (
         <button className="seal" onClick={connectWallet}>
@@ -384,11 +388,6 @@ function App() {
             <span className="dot" />
             {truncateAddress(account)}
           </span>
-          {network && (
-            <span className="chain-pill">
-              {network.name !== "unknown" ? network.name : `chain ${network.chainId}`}
-            </span>
-          )}
           <button className="ghost small" onClick={switchAccount}>
             Switch account
           </button>
